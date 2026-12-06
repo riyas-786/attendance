@@ -1,5 +1,7 @@
+import { RouterLink } from '@angular/router';
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { TimeFormat } from '../core/time-format';
+import { ClockPipe } from '../core/clock.pipe';
 import { FormsModule } from '@angular/forms';
 import { ApiService, AttendanceRecord } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
@@ -9,7 +11,7 @@ import { dayImage, preloadShareAssets, rangeImage, shareImage } from '../core/sh
 @Component({
   selector: 'app-history',
   standalone: true,
-  imports: [DatePipe, FormsModule],
+  imports: [ClockPipe, FormsModule, RouterLink],
   template: `
     <section class="card">
       <h2>My attendance</h2>
@@ -24,6 +26,7 @@ import { dayImage, preloadShareAssets, rangeImage, shareImage } from '../core/sh
       </div>
       @if (msg()) { <p class="muted hint">{{ msg() }}</p> }
 
+      <p class="muted" style="margin:0 0 10px">A day missing or wrong? <a routerLink="/requests">Send an attendance request</a> to the admin.</p>
       <table>
         <thead><tr><th>Date</th><th>Check in / out</th><th>Total hours</th><th>Status</th><th></th></tr></thead>
         <tbody>
@@ -32,14 +35,15 @@ import { dayImage, preloadShareAssets, rangeImage, shareImage } from '../core/sh
               <td>{{ r.date }}</td>
               <td>
                 @for (s of r.sessions ?? []; track $index) {
-                  <div>{{ s.in | date: 'HH:mm' }} – {{ s.out ? (s.out | date: 'HH:mm') : 'in' }}</div>
+                  <div>{{ s.in | clock: tf.is24() : tf.tz() }} – {{ s.out ? (s.out | clock: tf.is24() : tf.tz()) : 'in' }}</div>
                 } @empty { — }
               </td>
               <td>{{ r.workedMinutes ? (r.workedMinutes / 60).toFixed(1) : '—' }}</td>
-              <td><span class="badge" [class]="r.status">{{ r.status }}</span></td>
+              <td><span class="badge" [class]="r.status">{{ r.status }}{{ r.halfDay ? ' · ½ day' : '' }}</span></td>
               <td class="share-cell">
                 <a class="btn small whatsapp" [href]="wa(dayText(r))" target="_blank" rel="noopener">Share</a>
                 <button class="btn small whatsapp" type="button" (click)="dayPicture(r)" [disabled]="busy()">Image</button>
+                <a class="btn small" routerLink="/requests" [queryParams]="fixParams(r)" title="Ask the admin to add a missed check-in / check-out or overtime for this day">Request fix</a>
               </td>
             </tr>
           } @empty {
@@ -51,6 +55,7 @@ import { dayImage, preloadShareAssets, rangeImage, shareImage } from '../core/sh
   `,
 })
 export class HistoryComponent implements OnInit {
+  tf = inject(TimeFormat);
   private api = inject(ApiService);
   private auth = inject(AuthService);
   rows = signal<AttendanceRecord[]>([]);
@@ -59,7 +64,21 @@ export class HistoryComponent implements OnInit {
   from = '';
   to = '';
 
-  ngOnInit() { preloadShareAssets(); this.load(); }
+  // Request fix: an open or automatically closed check-out asks for the real check-out time, otherwise a missed check-in / overtime
+  fixParams(r: { date: string; sessions?: { out?: string | null; outMethod?: string }[] }) {
+    const s = r.sessions ?? [];
+    const needsOut = s.some((x) => !x.out || x.outMethod === 'auto');
+    return needsOut ? { date: r.date, kind: 'checkout' } : { date: r.date };
+  }
+
+  ngOnInit() {
+    preloadShareAssets();
+    // start on the current pay period (Settings -> Pay period starts on day); if it cannot be loaded, show everything as before
+    this.api.payPeriod().subscribe({
+      next: (p) => { this.from = p.current.from; this.to = p.current.to; this.load(); },
+      error: () => this.load(),
+    });
+  }
 
   private async send(make: () => Promise<Blob>, fileName: string) {
     this.busy.set(true);
