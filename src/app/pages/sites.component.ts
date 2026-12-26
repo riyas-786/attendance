@@ -2,10 +2,12 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, Shift, WorkLocation } from '../core/api.service';
 
+import { OffSetsComponent } from './off-sets.component';
+
 @Component({
   selector: 'app-sites',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, OffSetsComponent],
   template: `
     <section class="card">
       <h2>Work locations</h2>
@@ -78,6 +80,7 @@ import { ApiService, Shift, WorkLocation } from '../core/api.service';
       </form>
       @if (shiftMsg()) { <div [class]="shiftErr() ? 'error' : 'muted'">{{ shiftMsg() }}</div> }
     </section>
+    <app-off-sets />
   `,
 })
 export class SitesComponent implements OnInit {

@@ -1,11 +1,9 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { todayKey } from '../core/time-format';
 import { FormsModule } from '@angular/forms';
 import { ApiService, LeaveRequest, LeaveType } from '../core/api.service';
 
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+const today = () => todayKey();
 
 @Component({
   selector: 'app-leave',
@@ -15,20 +13,12 @@ const today = () => {
     <section class="card">
       <h2>Request leave</h2>
       <form class="grid" (ngSubmit)="submit()">
-        <label>Type
-          <select name="type" [(ngModel)]="form.type">
-            <option value="annual">Annual leave</option>
-            <option value="sick">Sick leave</option>
-            <option value="unpaid">Unpaid leave</option>
-            <option value="other">Other</option>
-          </select>
-        </label>
         <label>From <input type="date" name="from" [(ngModel)]="form.from" required /></label>
         <label>To <input type="date" name="to" [(ngModel)]="form.to" required [min]="form.from" /></label>
-        <label class="wide">Reason (optional)
-          <input type="text" name="reason" [(ngModel)]="form.reason" />
+        <label class="wide">Reason
+          <input type="text" name="reason" [(ngModel)]="form.reason" required />
         </label>
-        <div><button class="btn primary" type="submit" [disabled]="busy()">Submit request</button></div>
+        <div><button class="btn primary" type="submit" [disabled]="busy() || !form.reason.trim()">Submit request</button></div>
       </form>
       @if (msg()) { <div [class]="isError() ? 'error' : 'muted'">{{ msg() }}</div> }
     </section>
@@ -40,7 +30,7 @@ const today = () => {
         <tbody>
           @for (l of leaves(); track l._id) {
             <tr>
-              <td style="text-transform:capitalize">{{ l.type }}</td>
+              <td>{{ l.status !== 'approved' ? '—' : l.type === 'unpaid' ? 'Unpaid' : 'Paid' }}</td>
               <td>{{ l.from }}</td>
               <td>{{ l.to }}</td>
               <td><span class="badge" [class]="l.status">{{ l.status }}</span></td>
