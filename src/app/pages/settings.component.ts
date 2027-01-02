@@ -1,6 +1,7 @@
-import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, AppSettings } from '../core/api.service';
+import { TimeFormat, formatClock } from '../core/time-format';
 
 const DAYS = [
   { n: 0, label: 'Sun' }, { n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' },
@@ -8,15 +9,64 @@ const DAYS = [
 ];
 
 @Component({
-  selector: 'app-settings',
-  standalone: true,
-  imports: [FormsModule],
-  template: `
+    selector: 'app-settings',
+    imports: [FormsModule],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    template: `
     @if (s(); as v) {
       <form (ngSubmit)="save()" (input)="ok.set(false)" (change)="ok.set(false)">
         <section class="card">
+          <h2>Forgotten check-outs</h2>
+          <label class="check">
+            <input type="checkbox" name="autoCheckoutEnabled" [(ngModel)]="v.autoCheckoutEnabled" />
+            Close forgotten check-outs automatically
+          </label>
+          <p class="muted">When someone is still checked in <b>16 hours</b> after checking in, the system checks them out at that time. It is checked every 10 minutes. Closed check-outs are marked <b>auto</b>: correct the time if needed and approve it, because salary is held until then.</p>
+        </section>
+
+        <section class="card">
+          <h2>Overtime</h2>
+          <p class="muted">When staff come in on a weekend or holiday (days set in Settings below), the attendance is <b>not paid</b> until you accept it as overtime (OT) on the Payroll Report page, or reject it. Accepted OT is added to the salary and the salary slip as <b>Holiday OT</b>.</p>
+          <div class="grid">
+            <label>OT pay rate (× a normal day)
+              <input type="number" name="holidayOtMultiplier" min="0.1" max="10" step="0.1" [(ngModel)]="v.holidayOtMultiplier" />
+            </label>
+          </div>
+          <p class="muted">1 = the same as a normal day, 1.5 = time and a half, 2 = double. A full day of OT pays one day's salary (monthly salary ÷ working days, or the daily rate) × this rate; hourly staff get hours worked × hourly rate × this rate. When you accept, you can pay a percentage of that (for example 50%). <b>Overtime hours on working days</b> use the same rate: hours × hourly pay × this rate.</p>
+        </section>
+
+        <section class="card">
+          <h2>Half days</h2>
+          <label class="check">
+            <input type="checkbox" name="halfDayEnabled" [(ngModel)]="v.halfDayEnabled" />
+            Allow half-day leave / absence
+          </label>
+          <p class="muted">When on, attendance marking has a <b>Full day / Half day</b> choice. A half day counts as ½ day of that leave or absence and ½ day worked, in payroll and on salary slips. Turn it off if you don't use half days: the choice disappears. Half days already saved keep counting as half, and you can change any of them back to a full day by marking the day again.</p>
+        </section>
+
+        <section class="card">
+          <h2>Company time zone</h2>
+          <p class="muted">Days, duty times, late checks, reports and payroll all follow this time zone, whatever country the phones or the server are in. Every screen shows times in it.</p>
+          <div class="grid">
+            <label>Time zone
+              <select name="timezone" [(ngModel)]="v.timezone">
+                <optgroup label="Common">
+                  @for (z of commonZones; track z.id) { <option [value]="z.id">{{ z.label }}</option> }
+                </optgroup>
+                @if (!isCommon(v.timezone)) { <option [value]="v.timezone">{{ v.timezone }}</option> }
+                <optgroup label="All time zones">
+                  @for (z of allZones; track z) { <option [value]="z">{{ z }}</option> }
+                </optgroup>
+              </select>
+            </label>
+            <div class="muted" style="align-self:end">Right now there: <b>{{ nowThere(v.timezone) }}</b></div>
+          </div>
+          <p class="muted">Changing it only affects new check-ins and future days. Records already saved keep the day they were saved under.</p>
+        </section>
+
+        <section class="card">
           <h2>Default working hours and late rule</h2>
-          <p class="muted">Used for staff who have no shift. For different duty times, create shifts on the <b>Locations &amp; shifts</b> page.</p>
+          <p class="muted">Used for staff who have no duty. For different duty times, create duties on the <b>Locations &amp; duties</b> page.</p>
           <div class="grid">
             <label>Work day starts at
               <input type="time" name="workStart" [(ngModel)]="v.workStart" required />
@@ -30,7 +80,7 @@ const DAYS = [
 
         <section class="card">
           <h2>Default office location</h2>
-          <p class="muted">Used for staff who have no location assigned. When set, they can only check in or out within the allowed distance. Leave latitude and longitude empty to switch the check off for them. For several sites, add them on the <b>Locations &amp; shifts</b> page.</p>
+          <p class="muted">Used for staff who have no location assigned. When set, they can only check in or out within the allowed distance. Leave latitude and longitude empty to switch the check off for them. For several sites, add them on the <b>Locations &amp; duties</b> page.</p>
           <div class="grid">
             <label>Latitude <input type="number" name="lat" step="any" [(ngModel)]="v.officeLat" /></label>
             <label>Longitude <input type="number" name="lng" step="any" [(ngModel)]="v.officeLng" /></label>
@@ -118,10 +168,39 @@ const DAYS = [
     } @else {
       <p class="muted">Loading…</p>
     }
-  `,
+  `
 })
 export class SettingsComponent implements OnInit, OnDestroy {
   private api = inject(ApiService);
+  private tf = inject(TimeFormat);
+
+  commonZones = [
+    { id: 'Asia/Kolkata', label: 'India (Asia/Kolkata, UTC+5:30)' },
+    { id: 'Asia/Dubai', label: 'UAE / Oman (Asia/Dubai, UTC+4)' },
+    { id: 'Asia/Riyadh', label: 'Saudi Arabia / Kuwait / Qatar (Asia/Riyadh, UTC+3)' },
+    { id: 'Asia/Karachi', label: 'Pakistan (Asia/Karachi, UTC+5)' },
+    { id: 'Asia/Dhaka', label: 'Bangladesh (Asia/Dhaka, UTC+6)' },
+    { id: 'Asia/Colombo', label: 'Sri Lanka (Asia/Colombo, UTC+5:30)' },
+    { id: 'Asia/Kathmandu', label: 'Nepal (Asia/Kathmandu, UTC+5:45)' },
+    { id: 'Asia/Singapore', label: 'Singapore / Malaysia (Asia/Singapore, UTC+8)' },
+    { id: 'Asia/Manila', label: 'Philippines (Asia/Manila, UTC+8)' },
+    { id: 'Africa/Cairo', label: 'Egypt (Africa/Cairo)' },
+    { id: 'Europe/London', label: 'United Kingdom (Europe/London)' },
+    { id: 'Europe/Paris', label: 'Central Europe (Europe/Paris)' },
+    { id: 'America/New_York', label: 'US Eastern (America/New_York)' },
+    { id: 'America/Chicago', label: 'US Central (America/Chicago)' },
+    { id: 'America/Los_Angeles', label: 'US Pacific (America/Los_Angeles)' },
+    { id: 'Australia/Sydney', label: 'Australia East (Australia/Sydney)' },
+    { id: 'UTC', label: 'UTC' },
+  ];
+  // every zone this browser knows (older browsers: only the common list above)
+  allZones: string[] = (() => {
+    try { return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone'); }
+    catch { return []; }
+  })();
+  isCommon(id: string) { return this.commonZones.some((z) => z.id === id); }
+  nowThere(tz: string) { return formatClock(new Date(), false, this.tf.is24(), tz) || '—'; }
+
   private hideTimer?: ReturnType<typeof setTimeout>;
   ngOnDestroy() { clearTimeout(this.hideTimer); }
   s = signal<AppSettings | null>(null);
@@ -191,6 +270,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.api.saveSettings(body).subscribe({
       next: (saved) => {
         this.s.set(saved);
+        this.tf.setTz(saved.timezone);
         this.ok.set(true);
         this.saving.set(false);
         // the green note hides itself after a few seconds

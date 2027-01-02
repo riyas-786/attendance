@@ -1,23 +1,25 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, Shift, WorkLocation } from '../core/api.service';
 
+import { OffSetsComponent } from './off-sets.component';
+
 @Component({
-  selector: 'app-sites',
-  standalone: true,
-  imports: [FormsModule],
-  template: `
+    selector: 'app-sites',
+    imports: [FormsModule, OffSetsComponent],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    template: `
     <section class="card">
       <h2>Work locations</h2>
       <p class="muted">Places where staff may check in and out. Assign them to people on the <b>Staff</b> page. Staff with no location assigned use the default office from <b>Settings</b>.</p>
 
-      <table>
+      <div class="stackable"><table>
         <thead><tr><th>Name</th><th>Latitude</th><th>Longitude</th><th>Allowed distance</th><th>Staff</th><th></th></tr></thead>
         <tbody>
           @for (l of locations(); track l._id) {
             <tr>
-              <td>{{ l.name }}</td><td>{{ l.lat }}</td><td>{{ l.lng }}</td><td>{{ l.radiusMeters }} m</td><td>{{ l.staffCount }}</td>
-              <td>
+              <td>{{ l.name }}</td><td data-label="Latitude">{{ l.lat }}</td><td data-label="Longitude">{{ l.lng }}</td><td data-label="Allowed distance">{{ l.radiusMeters }} m</td><td data-label="Staff">{{ l.staffCount }}</td>
+              <td class="row-actions">
                 <button class="btn small" (click)="editLocation(l)">Edit</button>
                 <button class="btn small" (click)="removeLocation(l)">Delete</button>
               </td>
@@ -26,7 +28,7 @@ import { ApiService, Shift, WorkLocation } from '../core/api.service';
             <tr><td colspan="6" class="muted">No locations yet</td></tr>
           }
         </tbody>
-      </table>
+      </table></div>
 
       <h3 style="margin-top:18px">{{ locForm.id ? 'Edit location' : 'Add a location' }}</h3>
       <form class="grid" (ngSubmit)="saveLocation()">
@@ -45,40 +47,41 @@ import { ApiService, Shift, WorkLocation } from '../core/api.service';
     </section>
 
     <section class="card">
-      <h2>Shifts (duty times)</h2>
-      <p class="muted">A check-in after the shift start plus the grace period is marked late. For a night shift that runs past midnight (for example 21:00 to 07:00), set the end time earlier than the start: check-out after midnight then closes the same shift. Staff with no shift use the default duty time from <b>Settings</b>.</p>
+      <h2>Duties</h2>
+      <p class="muted">Set a start time and the number of hours. A check-in after the start plus the grace period is marked late. The duty check-out is the start plus the hours (it can be the next morning). Nobody is checked out at that time: a forgotten check-out is closed only 16 hours after check-in. Staff with no duty use the default start time from <b>Settings</b>.</p>
 
-      <table>
-        <thead><tr><th>Name</th><th>Starts</th><th>Ends</th><th>Grace</th><th>Staff</th><th></th></tr></thead>
+      <div class="stackable"><table>
+        <thead><tr><th>Name</th><th>Starts</th><th>Hours</th><th>Check-out</th><th>Grace</th><th>Staff</th><th></th></tr></thead>
         <tbody>
           @for (s of shifts(); track s._id) {
             <tr>
-              <td>{{ s.name }}</td><td>{{ s.workStart }}</td><td>{{ s.workEnd || '—' }}@if (s.workEnd && s.workEnd <= s.workStart) { <span class="badge">night</span> }</td><td>{{ s.graceMinutes }} min</td><td>{{ s.staffCount }}</td>
-              <td>
+              <td>{{ s.name }}</td><td data-label="Starts">{{ s.workStart }}</td><td data-label="Hours">{{ s.hours }}</td><td data-label="Check-out">{{ endOf(s) }}</td><td data-label="Grace">{{ s.graceMinutes }} min</td><td data-label="Staff">{{ s.staffCount }}</td>
+              <td class="row-actions">
                 <button class="btn small" (click)="editShift(s)">Edit</button>
                 <button class="btn small" (click)="removeShift(s)">Delete</button>
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="6" class="muted">No shifts yet</td></tr>
+            <tr><td colspan="7" class="muted">No duties yet</td></tr>
           }
         </tbody>
-      </table>
+      </table></div>
 
-      <h3 style="margin-top:18px">{{ shiftForm.id ? 'Edit shift' : 'Add a shift' }}</h3>
+      <h3 style="margin-top:18px">{{ shiftForm.id ? 'Edit duty' : 'Add a duty' }}</h3>
       <form class="grid" (ngSubmit)="saveShift()">
-        <input name="sname" placeholder="Name (e.g. Evening)" [(ngModel)]="shiftForm.name" required />
+        <input name="sname" placeholder="Name (e.g. Duty 1)" [(ngModel)]="shiftForm.name" required />
         <label>Starts at <input name="sstart" type="time" [(ngModel)]="shiftForm.workStart" required /></label>
-        <label>Ends at (optional) <input name="send" type="time" [(ngModel)]="shiftForm.workEnd" /></label>
+        <label>Duty hours <input name="shours" type="number" min="0.5" max="24" step="0.5" [(ngModel)]="shiftForm.hours" required /></label>
         <label>Grace (minutes) <input name="sgrace" type="number" min="0" max="240" [(ngModel)]="shiftForm.graceMinutes" required /></label>
         <div class="actions left">
-          <button class="btn primary" type="submit">{{ shiftForm.id ? 'Save' : 'Add shift' }}</button>
+          <button class="btn primary" type="submit">{{ shiftForm.id ? 'Save' : 'Add duty' }}</button>
           @if (shiftForm.id) { <button class="btn" type="button" (click)="resetShift()">Cancel</button> }
         </div>
       </form>
       @if (shiftMsg()) { <div [class]="shiftErr() ? 'error' : 'muted'">{{ shiftMsg() }}</div> }
     </section>
-  `,
+    <app-off-sets />
+  `
 })
 export class SitesComponent implements OnInit {
   private api = inject(ApiService);
@@ -93,7 +96,7 @@ export class SitesComponent implements OnInit {
   shiftForm = this.blankShift();
 
   private blankLoc() { return { id: '', name: '', lat: null as number | null, lng: null as number | null, radiusMeters: 200 }; }
-  private blankShift() { return { id: '', name: '', workStart: '09:00', workEnd: '', graceMinutes: 0 }; }
+  private blankShift() { return { id: '', name: '', workStart: '09:00', hours: 8, graceMinutes: 0 }; }
 
   ngOnInit() { this.load(); }
   load() {
@@ -138,16 +141,22 @@ export class SitesComponent implements OnInit {
     this.api.deleteLocation(l._id).subscribe({ next: () => this.load(), error: (e) => { this.locErr.set(true); this.locMsg.set(e.error?.message || 'Could not delete'); } });
   }
 
-  // ---- shifts ----
+  // ---- duties ----
+  endOf(s: Shift) {
+    const [h, m] = s.workStart.split(':').map(Number);
+    const total = h * 60 + m + Math.round(s.hours * 60);
+    const clock = `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    return total >= 1440 ? `${clock} next day` : clock;
+  }
   editShift(s: Shift) {
-    this.shiftForm = { id: s._id, name: s.name, workStart: s.workStart, workEnd: s.workEnd || '', graceMinutes: s.graceMinutes };
+    this.shiftForm = { id: s._id, name: s.name, workStart: s.workStart, hours: s.hours, graceMinutes: s.graceMinutes };
     this.shiftMsg.set('');
   }
   resetShift() { this.shiftForm = this.blankShift(); }
 
   saveShift() {
     const f = this.shiftForm;
-    const body = { name: f.name, workStart: f.workStart, workEnd: f.workEnd, graceMinutes: Number(f.graceMinutes) };
+    const body = { name: f.name, workStart: f.workStart, hours: Number(f.hours), graceMinutes: Number(f.graceMinutes) };
     const req = f.id ? this.api.updateShift(f.id, body) : this.api.addShift(body);
     req.subscribe({
       next: () => { this.shiftErr.set(false); this.shiftMsg.set('Saved'); this.resetShift(); this.load(); },
@@ -157,7 +166,7 @@ export class SitesComponent implements OnInit {
 
   removeShift(s: Shift) {
     const note = s.staffCount ? ` ${s.staffCount} staff member(s) will go back to the default duty time.` : '';
-    if (!confirm(`Delete shift “${s.name}”?${note}`)) return;
+    if (!confirm(`Delete duty “${s.name}”?${note}`)) return;
     this.api.deleteShift(s._id).subscribe({ next: () => this.load(), error: (e) => { this.shiftErr.set(true); this.shiftMsg.set(e.error?.message || 'Could not delete'); } });
   }
 }

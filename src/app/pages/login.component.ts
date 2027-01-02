@@ -1,16 +1,16 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 
 @Component({
-  selector: 'app-login',
-  standalone: true,
-  imports: [FormsModule],
-  template: `
+    selector: 'app-login',
+    imports: [FormsModule],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    template: `
     <div class="login-wrap">
       <form class="card login" (ngSubmit)="submit()">
-        <img class="login-mark" src="logo-mark.png" alt="Teepee Group" />
+        <img class="login-mark" src="logo-mark.png" alt="TEE PEE Group" />
         <h1>Staff Attendance</h1>
         <p class="muted">Sign in to record your attendance</p>
 
@@ -28,7 +28,7 @@ import { AuthService } from '../core/auth.service';
         </button>
       </form>
     </div>
-  `,
+  `
 })
 export class LoginComponent {
   private auth = inject(AuthService);
@@ -50,7 +50,7 @@ export class LoginComponent {
         if (returnUrl && returnUrl.startsWith('/') && !returnUrl.startsWith('//')) {
           this.router.navigateByUrl(returnUrl);
         } else {
-          this.router.navigate([res.user.role === 'admin' ? '/admin' : '/']);
+          this.router.navigate([this.auth.firstPage()]);
         }
       },
       error: (err) => {

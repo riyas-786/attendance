@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { AttendanceRecord } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { copyText, dayMessage, whatsappUrl } from '../core/share';
@@ -8,6 +8,7 @@ import { dayImage, shareImage } from '../core/share-image';
 @Component({
   selector: 'app-share-day',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="share-row">
       <button class="btn whatsapp" type="button" (click)="sendImage()" [disabled]="busy() || !record()">Share as image</button>
